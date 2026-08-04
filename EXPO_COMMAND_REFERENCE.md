@@ -99,11 +99,18 @@ npx expo start --tunnel
 
 # Restrict the dev server to this computer when using a simulator or USB setup.
 npx expo start --localhost
+
+# Develop without making network requests.
+npx expo start --offline
 ```
 
 Tunneling requires the Expo ngrok package (`npm install --global @expo/ngrok`)
 and is slower and publicly reachable, so use it only when LAN or localhost
 connectivity is the problem.
+
+Offline mode is useful when dependencies and the development build are already
+available locally; it cannot replace a network connection for EAS services or
+remote updates.
 
 ### Build and run locally
 
@@ -136,6 +143,14 @@ npx expo run:ios --no-bundler
 Rebuild the native app after adding a native dependency, changing a config
 plugin, or changing native project configuration. JavaScript and TypeScript
 edits normally require only `npx expo start`.
+
+To install an existing binary without compiling again, use a binary built for
+the selected device or simulator:
+
+```sh
+npx expo run:android --binary ./path/to/app.apk
+npx expo run:ios --binary ./path/to/App.app
+```
 
 ### Project checks
 
@@ -397,6 +412,182 @@ For SDK 55 and later, `--environment` is required. Verify the channel and
 runtime version before publishing; an update is only compatible with builds
 that match its runtime version.
 
+## Advanced workflows
+
+These commands are useful only when the project has the matching setup.
+
+### Android over USB
+
+When a physical Android device is connected by USB, forward Metro's default
+port and run the server in localhost mode:
+
+```sh
+adb reverse tcp:8081 tcp:8081
+npx expo start --dev-client --localhost
+```
+
+### Android product flavors
+
+If the Android project defines product flavors, replace the example flavor and
+application ID with the values from `android/app/build.gradle`:
+
+```sh
+# Build and run a development build for one flavor.
+npx expo run:android \
+  --variant freeDebug \
+  --app-id com.example.app.free
+
+# Build a release APK for that flavor.
+(cd android && ./gradlew assembleFreeRelease)
+```
+
+### Preview/internal-distribution builds
+
+Use a `preview` profile from `eas.json` to create a test binary separate from
+the production build:
+
+```sh
+npx eas-cli@latest build --platform android --profile preview
+npx eas-cli@latest build --platform ios --profile preview
+```
+
+### EAS environment variables
+
+Inspect or pull variables only when the project uses EAS environments:
+
+```sh
+npx eas-cli@latest env:list --environment preview
+npx eas-cli@latest env:pull --environment development
+```
+
+`env:pull` writes a local environment file. Keep the generated `.env` or
+`.env.local` file out of version control, and never print sensitive values into
+logs or commit them.
+
+### EAS app version synchronization
+
+Use these only when the project manages build numbers through EAS and has the
+corresponding version source configured:
+
+```sh
+npx eas-cli@latest build:version:get --platform android
+npx eas-cli@latest build:version:get --platform ios
+npx eas-cli@latest build:version:sync --platform android
+npx eas-cli@latest build:version:sync --platform ios
+```
+
+### Validate a production JavaScript bundle
+
+This exports JavaScript and assets for inspection; it does not create an APK,
+AAB, or IPA:
+
+```sh
+npx expo export --platform android --output-dir ./dist/android
+npx expo export --platform ios --output-dir ./dist/ios
+```
+
+### iOS Simulator lifecycle
+
+```sh
+open -a Simulator
+xcrun simctl boot "DEVICE_NAME"
+xcrun simctl shutdown all
+```
+
+### Generate native fingerprints
+
+Fingerprints help compare whether native project inputs changed between builds:
+
+```sh
+npx eas-cli@latest fingerprint:generate --platform android --json
+npx eas-cli@latest fingerprint:generate --platform ios --json
+```
+
+### Optional web export and deployment
+
+Use these only if the Expo project is configured for web output (for example,
+Expo Router web or EAS Hosting):
+
+```sh
+# Export the web bundle.
+npx expo export --platform web
+
+# Preview the exported bundle locally.
+npx expo serve
+
+# Deploy to EAS Hosting after configuring the project.
+npx eas-cli@latest deploy --prod
+```
+
+Web deployment requires the correct `expo.web.output` configuration and EAS
+Hosting setup; it is independent of Android and iOS binaries.
+
+## CI and release recovery
+
+### Verify an Android release signature
+
+After building a release APK, verify that it has a valid signature. `apksigner`
+is included with the Android SDK build-tools and must be available on `PATH`:
+
+```sh
+apksigner verify --verbose \
+  android/app/build/outputs/apk/release/app-release.apk
+```
+
+### Inspect an EAS build locally
+
+Use this to inspect the archive or pre-build state when a cloud build fails:
+
+```sh
+npx eas-cli@latest build:inspect \
+  --platform android \
+  --profile production \
+  --stage pre-build \
+  --output ./eas-inspect
+```
+
+The command writes generated inspection files to `./eas-inspect`; review them
+before deleting the directory.
+
+### Run the latest EAS build on a simulator/emulator
+
+```sh
+npx eas-cli@latest build:run --platform android --latest
+npx eas-cli@latest build:run --platform ios --latest
+```
+
+The selected artifact must match the target device or simulator and have the
+right development, preview, or production profile.
+
+### Roll back an EAS Update
+
+Republish a previously known-good update group to a configured channel:
+
+```sh
+npx eas-cli@latest update:republish \
+  --group UPDATE_GROUP_ID \
+  --destination-channel production \
+  --message "Rollback to the previous stable update"
+```
+
+Treat this as a production change. Confirm the update group and runtime version
+before running it.
+
+### EAS Workflows
+
+Only use these when the project has `.eas/workflows/*.yml` files:
+
+```sh
+# Create a starter build workflow interactively.
+npx eas-cli@latest workflow:create --template build
+
+# Run a workflow manually.
+npx eas-cli@latest workflow:run .eas/workflows/build.yml
+
+# View recent workflow logs.
+npx eas-cli@latest workflow:logs
+```
+
 ## Android release keystore
 
 Create a keystore interactively so passwords are not written into this file or
@@ -474,6 +665,9 @@ problem.
 - [Expo Prebuild and Continuous Native Generation](https://docs.expo.dev/workflow/continuous-native-generation/)
 - [EAS CLI reference](https://docs.expo.dev/eas/cli/)
 - [EAS Update](https://docs.expo.dev/eas-update/getting-started/)
+- [EAS Workflows](https://docs.expo.dev/eas/workflows/get-started/)
+- [Expo web deployment](https://docs.expo.dev/deploy/web/)
 - [Expo app credentials](https://docs.expo.dev/app-signing/app-credentials/)
 - [Android command-line builds](https://developer.android.com/build/building-cmdline)
+- [Android `apksigner`](https://developer.android.com/tools/apksigner)
 - [Android Debug Bridge (`adb`)](https://developer.android.com/tools/adb)
